@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Eac
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-16
+
 ### Added
 
 - `--warm-pool-ttl` (`BRICKIE_WARM_POOL_TTL`, default `24h`): the Kubernetes driver scales the warm pool of an image to zero after this long without a create or connect, and warms it again on the next one. Chart `sandbox.warmPoolTTL`.
