@@ -28,6 +28,7 @@ A sandbox's idle TTL is a provider setting. The duration of one call is bounded 
 | `--namespace` | `BRICKIE_SANDBOX_NAMESPACE` | `default` | Namespace for sandbox pods and claims. |
 | `--runtime` | `BRICKIE_SANDBOX_RUNTIME` | `auto` | `auto`, `kata`, `gvisor`, `nitro`, `none` or any RuntimeClass name. The chart sets `kata`. |
 | `--warm-replicas` | `BRICKIE_WARM_REPLICAS` | `2` | Ready pods kept per sandbox image. |
+| `--warm-pool-ttl` | `BRICKIE_WARM_POOL_TTL` | `24h` | Scale an image's warm pool to zero after this long without a create or connect. `0` keeps every pool warm. |
 | `--provider-namespace` | `BRICKIE_PROVIDER_NAMESPACE` | the pod's own | Namespace of the provider pod and its `brickie-sandboxd` Secret. |
 | `--provider-selector` | `BRICKIE_PROVIDER_SELECTOR` | `app.kubernetes.io/name=brickie` | Labels of the provider pod. Only pods matching them may reach sandboxes. |
 | `--provider-image` | `BRICKIE_PROVIDER_IMAGE` | | The provider's own image, run in every sandbox pod as the TLS proxy. Required. |

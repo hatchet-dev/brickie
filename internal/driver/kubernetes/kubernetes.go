@@ -69,6 +69,7 @@ type Options struct {
 	Image        string
 	Runtime      string
 	WarmReplicas int
+	WarmPoolTTL  time.Duration
 	IdleTTL      time.Duration
 	MaxFileBytes int64
 	Staging      driver.Staging
@@ -176,11 +177,17 @@ func New(opts Options) (*Driver, error) {
 	if _, err := d.ensurePool(ctx, opts.Image); err != nil {
 		return nil, err
 	}
+	if err := d.sweepPools(ctx); err != nil {
+		slog.Warn("sweep warm pools", "err", err)
+	}
 	go func() {
 		for range time.Tick(time.Hour) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			if err := d.ensureServerCert(ctx); err != nil {
 				slog.Error("renew sandbox tls secret", "err", err)
+			}
+			if err := d.sweepPools(ctx); err != nil {
+				slog.Warn("sweep warm pools", "err", err)
 			}
 			cancel()
 		}
@@ -465,6 +472,86 @@ func (d *Driver) ensurePool(ctx context.Context, image string) (string, error) {
 	return name, nil
 }
 
+func (d *Driver) updatePool(ctx context.Context, name string, change func(p *extensionsv1beta1.SandboxWarmPool)) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var p extensionsv1beta1.SandboxWarmPool
+		if err := d.client.Get(ctx, ctrlclient.ObjectKey{Namespace: d.opts.Namespace, Name: name}, &p); err != nil {
+			return err
+		}
+		change(&p)
+		return d.client.Update(ctx, &p)
+	})
+}
+
+func stampPool(p *extensionsv1beta1.SandboxWarmPool) {
+	if p.Annotations == nil {
+		p.Annotations = map[string]string{}
+	}
+	p.Annotations[lastUsedAnnotation] = time.Now().UTC().Format(time.RFC3339)
+}
+
+func (d *Driver) touchPool(ctx context.Context, name string) {
+	replicas := int32(min(d.opts.WarmReplicas, 1000)) // #nosec G115 -- bounded above
+	err := d.updatePool(ctx, name, func(p *extensionsv1beta1.SandboxWarmPool) {
+		stampPool(p)
+		p.Spec.Replicas = &replicas
+	})
+	if err != nil {
+		slog.Warn("touch warm pool", "pool", name, "err", err)
+	}
+}
+
+func (d *Driver) sweepPools(ctx context.Context) error {
+	if d.opts.WarmPoolTTL <= 0 {
+		return nil
+	}
+	var claims extensionsv1beta1.SandboxClaimList
+	if err := d.client.List(ctx, &claims, ctrlclient.InNamespace(d.opts.Namespace), ctrlclient.HasLabels{sandboxLabel}); err != nil {
+		return err
+	}
+	inUse := map[string]bool{poolName(d.opts.Image): true}
+	for _, c := range claims.Items {
+		inUse[c.Spec.WarmPoolRef.Name] = true
+	}
+	var pools extensionsv1beta1.SandboxWarmPoolList
+	if err := d.client.List(ctx, &pools, ctrlclient.InNamespace(d.opts.Namespace)); err != nil {
+		return err
+	}
+	cutoff := time.Now().Add(-d.opts.WarmPoolTTL)
+	zero := int32(0)
+	for i := range pools.Items {
+		p := &pools.Items[i]
+		if !strings.HasPrefix(p.Name, "brickie-warm-") || inUse[p.Name] || p.Spec.Replicas == nil || *p.Spec.Replicas == 0 {
+			continue
+		}
+		last, err := time.Parse(time.RFC3339, p.Annotations[lastUsedAnnotation])
+		if err != nil {
+			if err := d.updatePool(ctx, p.Name, stampPool); err != nil {
+				return fmt.Errorf("stamp %s: %w", p.Name, err)
+			}
+			continue
+		}
+		if last.After(cutoff) {
+			continue
+		}
+		scaled := false
+		err = d.updatePool(ctx, p.Name, func(p *extensionsv1beta1.SandboxWarmPool) {
+			t, err := time.Parse(time.RFC3339, p.Annotations[lastUsedAnnotation])
+			scaled = err != nil || !t.After(cutoff)
+			if scaled {
+				p.Spec.Replicas = &zero
+			}
+		})
+		if err != nil {
+			return fmt.Errorf("scale %s to zero: %w", p.Name, err)
+		}
+		if scaled {
+			slog.Info("warm pool scaled to zero", "pool", p.Name, "lastUsed", last)
+		}
+	}
+	return nil
+}
+
 func (d *Driver) upsert(ctx context.Context, obj ctrlclient.Object, update func(existing ctrlclient.Object)) error {
 	err := d.client.Create(ctx, obj)
 	if !apierrors.IsAlreadyExists(err) {
@@ -668,6 +755,7 @@ func (d *Driver) RunTurn(ctx context.Context, req engine.TurnRequest) (engine.Tu
 		if err != nil {
 			return engine.TurnResponse{}, err
 		}
+		d.touchPool(ctx, pool)
 		if claim, err = d.ensureClaim(ctx, pool, req, ttl); err != nil {
 			return engine.TurnResponse{}, err
 		}

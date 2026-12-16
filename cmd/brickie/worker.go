@@ -59,6 +59,7 @@ type providerConfig struct {
 	namespace         string
 	runtime           string
 	warmReplicas      int
+	warmPoolTTL       time.Duration
 	providerNamespace string
 	providerSelector  string
 	providerImage     string
@@ -85,6 +86,7 @@ func registerFlags(cmd *cobra.Command) {
 	f.StringVar(&providerCfg.namespace, "namespace", envOr("BRICKIE_SANDBOX_NAMESPACE", "default"), "kubernetes: namespace for sandbox pods and claims")
 	f.StringVar(&providerCfg.runtime, "runtime", envOr("BRICKIE_SANDBOX_RUNTIME", "auto"), "kubernetes: runtime class for sandbox pods: auto (kata, gvisor, then nitro), kata, gvisor, nitro (EKS isolated-sandbox), none, or any RuntimeClass name on the cluster")
 	f.IntVar(&providerCfg.warmReplicas, "warm-replicas", int(envIntOr("BRICKIE_WARM_REPLICAS", 2)), "kubernetes: pre-started pods kept per image")
+	f.DurationVar(&providerCfg.warmPoolTTL, "warm-pool-ttl", envDurationOr("BRICKIE_WARM_POOL_TTL", 24*time.Hour), "kubernetes: scale an image's warm pool to zero after this long without a create or connect, 0 keeps every pool warm")
 	f.Int64Var(&providerCfg.maxSnapshot, "max-snapshot-bytes", envIntOr("BRICKIE_MAX_SNAPSHOT_BYTES", 1<<30), "largest workspace snapshot a turn may produce")
 	f.StringVar(&providerCfg.providerNamespace, "provider-namespace", envOr("BRICKIE_PROVIDER_NAMESPACE", ""), "kubernetes: namespace of this provider pod and its sandboxd token secret (default: the pod's own)")
 	f.StringVar(&providerCfg.providerSelector, "provider-selector", envOr("BRICKIE_PROVIDER_SELECTOR", "app.kubernetes.io/name=brickie"), "kubernetes: labels of this provider pod; only pods matching them may reach sandboxes")
@@ -126,7 +128,7 @@ func runProvider(ctx context.Context, c providerConfig) error {
 		if err != nil {
 			return fmt.Errorf("--provider-selector: %w", err)
 		}
-		opts := kubernetes.Options{Namespace: c.namespace, Image: c.image, Runtime: c.runtime, WarmReplicas: c.warmReplicas, IdleTTL: c.idleTTL, MaxFileBytes: c.maxFile, Staging: store, ProviderNamespace: c.providerNamespace, ProviderSelector: selector, ProviderImage: c.providerImage, Egress: c.egress}
+		opts := kubernetes.Options{Namespace: c.namespace, Image: c.image, Runtime: c.runtime, WarmReplicas: c.warmReplicas, WarmPoolTTL: c.warmPoolTTL, IdleTTL: c.idleTTL, MaxFileBytes: c.maxFile, Staging: store, ProviderNamespace: c.providerNamespace, ProviderSelector: selector, ProviderImage: c.providerImage, Egress: c.egress}
 		for q, s := range map[*resource.Quantity]string{&opts.CPU: c.cpu, &opts.Memory: c.memory, &opts.Disk: c.disk} {
 			if *q, err = resource.ParseQuantity(s); err != nil {
 				return fmt.Errorf("sandbox resource %q: %w", s, err)
