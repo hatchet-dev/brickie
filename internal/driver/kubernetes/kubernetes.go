@@ -69,8 +69,6 @@ type Options struct {
 	Image        string
 	Runtime      string
 	WarmReplicas int
-	// WarmPoolTTL scales the pool of an image to zero after this long without
-	// a create or connect. The next one warms it again. Zero disables.
 	WarmPoolTTL  time.Duration
 	IdleTTL      time.Duration
 	MaxFileBytes int64
@@ -503,10 +501,6 @@ func (d *Driver) touchPool(ctx context.Context, name string) {
 	}
 }
 
-// sweepPools scales to zero every pool, other than the default image's, that
-// no live claim uses and no create or connect has touched within WarmPoolTTL.
-// A pool without a stamp gets one first, so an upgrade changes nothing for a
-// full TTL.
 func (d *Driver) sweepPools(ctx context.Context) error {
 	if d.opts.WarmPoolTTL <= 0 {
 		return nil
@@ -540,10 +534,20 @@ func (d *Driver) sweepPools(ctx context.Context) error {
 		if last.After(cutoff) {
 			continue
 		}
-		if err := d.updatePool(ctx, p.Name, func(p *extensionsv1beta1.SandboxWarmPool) { p.Spec.Replicas = &zero }); err != nil {
+		scaled := false
+		err = d.updatePool(ctx, p.Name, func(p *extensionsv1beta1.SandboxWarmPool) {
+			t, err := time.Parse(time.RFC3339, p.Annotations[lastUsedAnnotation])
+			scaled = err != nil || !t.After(cutoff)
+			if scaled {
+				p.Spec.Replicas = &zero
+			}
+		})
+		if err != nil {
 			return fmt.Errorf("scale %s to zero: %w", p.Name, err)
 		}
-		slog.Info("warm pool scaled to zero", "pool", p.Name, "lastUsed", last)
+		if scaled {
+			slog.Info("warm pool scaled to zero", "pool", p.Name, "lastUsed", last)
+		}
 	}
 	return nil
 }
