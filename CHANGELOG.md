@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Eac
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-16
+
+### Fixed
+
+- The 0.1.8 container image was never published because the release workflow could not pull QEMU from Docker Hub. The image now builds from the ECR Public Go image and needs no QEMU.
+
 ## [0.1.8] - 2026-12-16
 
 ### Added
