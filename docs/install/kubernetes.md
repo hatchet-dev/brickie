@@ -44,6 +44,8 @@ With the default Kata runtime the chart adds a Kata configuration drop-in that b
 
 The provider keeps `sandbox.warmReplicas` ready pods per sandbox image, so a create or connect does not wait for a pod to schedule and pull. Pods are drawn from the pool and replaced in the background. 
 
+A pool nobody has created or connected a sandbox from for `sandbox.warmPoolTTL` is scaled to zero, so images that fell out of use stop holding node capacity. The next create or connect with that image starts one pod cold and warms the pool again. The default image's pool stays warm.
+
 A change to the pod shape, for example new init containers or a Kata configuration change, applies to pods created from then on. Delete the warm pools once to recycle the existing ones.
 
 ## Upgrade

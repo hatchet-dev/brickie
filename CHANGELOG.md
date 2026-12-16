@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Eac
 
 ### Added
 
+- `--warm-pool-ttl` (`BRICKIE_WARM_POOL_TTL`, default `24h`): the Kubernetes driver scales the warm pool of an image to zero after this long without a create or connect, and warms it again on the next one. Chart `sandbox.warmPoolTTL`.
 - Docs under `docs/`. Quickstart, install, architecture, drivers, wire contract, security, extending and contributing, as plain Markdown.
 - `SECURITY.md` with the vulnerability reporting policy.
 - `CONTRIBUTING.md`, `AI_POLICY.md`, issue and pull request templates, and the vouch workflows that close pull requests from authors not in `.github/VOUCHED.td`.
